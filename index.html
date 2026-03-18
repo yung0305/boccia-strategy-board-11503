@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Boccia Strategy Board — Canva Code</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap">
+  <style>
+    :root{
+      --court-green:#0b8a6a;
+      --court-dark:#0a6e55;
+    }
+    html, body { height: 100%; }
+    body { font-family: 'Nunito', system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0f172a; }
+
+    /* Court container */
+    .court {
+      background:
+        radial-gradient(60% 40% at 50% 20%, rgba(255,255,255,0.06), transparent 60%),
+        radial-gradient(80% 60% at 50% 80%, rgba(0,0,0,0.15), transparent 70%),
+        linear-gradient(180deg, var(--court-green), var(--court-dark));
+      position: relative;
+      overflow: hidden;
+      border-radius: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.35), inset 0 0 0 2px rgba(255,255,255,0.06);
+      touch-action: none;
+    }
+    .court-lines { position:absolute; inset:0; pointer-events:none; }
+
+    /* Drawing, balls, UI layers */
+    #drawCanvas { position:absolute; inset:0; z-index:10; touch-action:none; cursor: crosshair; }
+    .ball-layer { position:absolute; inset:0; z-index:20; pointer-events:none; }
+    .ball-layer .ball { pointer-events:auto; }
+    .ui-layer { position:absolute; inset:0; z-index:30; pointer-events:none; }
+    .ui-panel { pointer-events:auto; }
+
+    /* Balls */
+    .ball {
+      position:absolute;
+      width: 38px; height: 38px;
+      border-radius: 9999px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.35);
+      display:flex; align-items:center; justify-content:center;
+      color:#fff; font-weight:800; font-size:12px; user-select:none;
+      touch-action: none;
+      transform: translate(-50%, -50%);
+      cursor: grab;
+    }
+    .ball:active { cursor: grabbing; }
+    .ball.red { background: radial-gradient(circle at 30% 30%, #ff6b6b, #c81e1e); }
+    .ball.blue { background: radial-gradient(circle at 30% 30%, #74a8ff, #1d4ed8); }
+    .ball.white {
+      background: radial-gradient(circle at 30% 30%, #ffffff, #e5e7eb);
+      color:#0f172a;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.25), inset 0 2px 6px rgba(0,0,0,0.15);
+    }
+
+    /* Left seating (2.5×1 cells; P1→P6 top-down) */
+    .lanes {
+      position:absolute; top:0; bottom:0; left:0;
+      width: 20%;
+      display:grid;
+      grid-template-rows: repeat(6, 1fr);
+      gap: 6px;
+      padding: 8px;
+      pointer-events: none;
+      z-index: 25; /* 確保座位區浮在畫布(z-index:10)的上方 */
+    }
+    .lane {
+      background: rgba(255,255,255,0.07);
+      border: 2px dashed rgba(255,255,255,0.25);
+      border-radius: 12px;
+      position: relative;
+      pointer-events: none;
+      backdrop-filter: blur(2px);
+    }
+    .lane-label {
+      position:absolute; top:6px; left:8px;
+      background: rgba(15,23,42,0.7);
+      color:#fff; font-size:12px; font-weight:800;
+      padding: 2px 8px; border-radius: 9999px;
+      letter-spacing: 0.4px;
+      display: flex;
+      align-items: center;
+      pointer-events: auto; /* 允許點擊 */
+    }
+    .lane-input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: inherit;
+      font-family: inherit;
+      font-weight: inherit;
+      font-size: inherit;
+      width: 48px;
+      text-align: center;
+      cursor: text;
+    }
+    .lane-input::placeholder {
+      color: rgba(255,255,255,0.5);
+    }
+    .lane-input:focus {
+      border-bottom: 1px solid rgba(255,255,255,0.5);
+    }
+    .lane-dot {
+      width: 8px; height:8px; border-radius:9999px; display:inline-block; margin-left:4px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.35);
+      flex-shrink: 0;
+    }
+
+    /* Tools */
+    .palette-swatch {
+      width: 28px; height: 28px; border-radius: 9999px; cursor: pointer;
+      border:2px solid rgba(255,255,255,0.45);
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.2);
+      transition: transform .12s ease, box-shadow .12s ease;
+    }
+    .palette-swatch:active { transform: scale(0.95); }
+    .palette-swatch.active {
+      box-shadow: 0 0 0 3px rgba(255,255,255,0.95), inset 0 2px 6px rgba(0,0,0,0.2);
+      border-color: rgba(255,255,255,0.9);
+    }
+    .thickness-btn {
+      width: 36px; height: 36px; border-radius: 10px; display:flex; align-items:center; justify-content:center;
+      background: rgba(255,255,255,0.08); color:#fff; cursor:pointer; border:2px solid rgba(255,255,255,0.15);
+      transition: transform .12s ease, background .12s ease, border-color .12s ease;
+    }
+    .thickness-btn:active { transform: scale(0.96); }
+    .thickness-btn.active { background: rgba(255,255,255,0.25); border-color: rgba(255,255,255,0.6); }
+
+    @media (max-width: 640px){
+      .ball { width: 32px; height: 32px; font-size: 10px; }
+      .lane-input { width: 36px; }
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 sm:p-6 lg:p-8">
+  <div class="max-w-6xl mx-auto">
+    <header class="flex items-center justify-between mb-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-400 to-indigo-500 grid place-items-center text-white font-extrabold">BC</div>
+        <div>
+          <h1 class="text-white text-2xl sm:text-3xl font-extrabold tracking-tight">Boccia Strategy Board</h1>
+          <p class="text-slate-300 text-sm">Left seating, draggable balls, drawing, editable names. Built by Canva Code.</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="undoBtn" class="px-3 sm:px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold transition ui-panel">Undo Last Step</button>
+        <button id="restartBtn" class="px-3 sm:px-4 py-2 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-extrabold transition ui-panel">Restart</button>
+      </div>
+    </header>
+
+    <div id="boardWrap" class="court aspect-[25/12] relative">
+      <svg class="court-lines" viewBox="0 0 1250 600" preserveAspectRatio="none" aria-hidden="true">
+        <rect x="8" y="8" width="1234" height="584" rx="20" fill="none" stroke="white" stroke-opacity="0.8" stroke-width="8"/>
+        <g stroke="white" stroke-width="6" stroke-linecap="round" stroke-opacity="0.7">
+          <line x1="400" y1="300" x2="550" y2="0" />
+          <line x1="400" y1="300" x2="550" y2="600" />
+        </g>
+        <g stroke="white" stroke-width="4" stroke-opacity="0.9">
+          <rect x="607.5" y="282.5" width="35" height="35" fill="none" />
+          <line x1="625" y1="282.5" x2="625" y2="317.5" />
+          <line x1="607.5" y1="300" x2="642.5" y2="300" />
+        </g>
+      </svg>
+
+      <canvas id="drawCanvas"></canvas>
+
+      <div id="ballsLayer" class="ball-layer"></div>
+
+      <div id="lanes" class="lanes"></div>
+
+      <div class="ui-layer">
+        <div class="ui-panel absolute top-3 right-3 sm:right-4">
+          <div class="flex items-center gap-2 sm:gap-3 bg-white/10 backdrop-blur rounded-xl p-2 sm:p-3">
+            <span class="text-white font-bold text-sm mr-1">Brush</span>
+            <div class="flex items-center gap-2" id="palette">
+              <button class="palette-swatch active" data-color="#ffffff" style="background:#ffffff"></button>
+              <button class="palette-swatch" data-color="#ff6b6b" style="background:#ff6b6b"></button>
+              <button class="palette-swatch" data-color="#74a8ff" style="background:#74a8ff"></button>
+            </div>
+            <div class="h-6 w-px bg-white/20 mx-2"></div>
+            <div class="flex items-center gap-2">
+              <button class="thickness-btn" data-size="3"><div style="width:8px; height:3px; background:#fff; border-radius:2px"></div></button>
+              <button class="thickness-btn active" data-size="6"><div style="width:12px; height:6px; background:#fff; border-radius:3px"></div></button>
+              <button class="thickness-btn" data-size="10"><div style="width:16px; height:10px; background:#fff; border-radius:5px"></div></button>
+              <button class="thickness-btn" data-size="16"><div style="width:20px; height:16px; background:#fff; border-radius:8px"></div></button>
+            </div>
+            <div class="h-6 w-px bg-white/20 mx-2"></div>
+            <button id="eraseStroke" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-semibold">Eraser</button>
+          </div>
+        </div>
+
+        <div class="ui-panel absolute top-[72px] right-3 sm:right-4">
+          <div class="flex items-center gap-2 bg-white/10 backdrop-blur rounded-xl p-2 sm:p-3">
+            <span class="text-white font-bold text-sm">Pallino</span>
+            <div id="pallinoTray" class="flex items-center gap-2"></div>
+            <span class="text-white/70 text-xs hidden sm:inline">Drag onto court</span>
+          </div>
+        </div>
+
+        <div class="ui-panel absolute bottom-3 left-3 bg-white/10 backdrop-blur rounded-xl px-3 py-2 text-white text-xs">
+          <div class="flex items-center gap-3">
+            <div class="flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-full" style="background:#ff6b6b"></span> Red</div>
+            <div class="flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-full" style="background:#74a8ff"></span> Blue</div>
+            <div class="flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-full bg-white border border-slate-400"></span> Pallino</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="text-slate-300 mt-3 text-sm">
+      Tip: Click a color and thickness, then press and drag to draw. Click on P1~P6 to edit player names.
+    </p>
+  </div>
+
+  <script>
+    const board = document.getElementById('boardWrap');
+    const canvas = document.getElementById('drawCanvas');
+    const ctx = canvas.getContext('2d');
+    const ballsLayer = document.getElementById('ballsLayer');
+    const lanesEl = document.getElementById('lanes');
+    const palette = document.getElementById('palette');
+    const eraseBtn = document.getElementById('eraseStroke');
+    const undoBtn = document.getElementById('undoBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    const pallinoTray = document.getElementById('pallinoTray');
+
+    let drawColor = '#ffffff';
+    let drawSize = 6;
+    let erasing = false;
+    let isDrawing = false;
+    let strokes = [];
+    let currentStroke = null;
+    let history = [];
+    const balls = [];
+
+    function setupLanes(){
+      lanesEl.innerHTML = '';
+      for(let p=1;p<=6;p++){
+        const lane = document.createElement('div');
+        lane.className = 'lane';
+        
+        const labelWrap = document.createElement('div');
+        labelWrap.className = 'lane-label';
+        
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = `P${p}`;
+        input.className = 'lane-input';
+        input.maxLength = 10;
+        
+        // 確保在輸入框上的滑鼠/觸控事件不會穿透
+        input.addEventListener('pointerdown', (e) => e.stopPropagation());
+        input.addEventListener('mousedown', (e) => e.stopPropagation());
+        input.addEventListener('touchstart', (e) => e.stopPropagation());
+
+        const dot = document.createElement('span');
+        dot.className = 'lane-dot';
+        const isRed = [1,3,5].includes(p);
+        dot.style.background = isRed ? '#ff6b6b' : '#74a8ff';
+        
+        labelWrap.appendChild(input);
+        labelWrap.appendChild(dot);
+        lane.appendChild(labelWrap);
+        lanesEl.appendChild(lane);
+      }
+    }
+
+    function setupInitialBalls(){
+      if(balls.length>0) return;
+      for(let p=1;p<=6;p++){
+        const team = [1,3,5].includes(p) ? 'red' : 'blue';
+        const yPct = ((p - 0.5) / 6) * 100;
+        const x1 = 10;
+        const x2 = 15;
+        const idBase = (team==='red'?'R':'B') + p;
+        balls.push({ id: idBase+'A', team, xPct: x1, yPct, init: {xPct: x1, yPct}, inTray:false });
+        balls.push({ id: idBase+'B', team, xPct: x2, yPct, init: {xPct: x2, yPct}, inTray:false });
+      }
+      balls.push({ id:'PALLINO', team:'white', xPct: 50, yPct: 50, init:{xPct:50, yPct:50}, inTray:true });
+    }
+
+    function renderPallinoTray(){
+      pallinoTray.innerHTML = '';
+      const pallino = balls.find(b=>b.id==='PALLINO');
+      if(pallino && pallino.inTray){
+        const tray = document.createElement('div');
+        tray.className = 'flex items-center gap-2';
+        const ball = createBallElement(pallino);
+        ball.style.position = 'static';
+        ball.style.transform = 'none';
+        ball.style.width = '30px';
+        ball.style.height = '30px';
+        ball.textContent = '';
+        ball.title = 'Drag onto court';
+        ball.addEventListener('pointerdown', (e)=>{
+          const pos = clientToPct(e.clientX, e.clientY);
+          pallino.xPct = clamp(pos.x, 0.5, 99.5);
+          pallino.yPct = clamp(pos.y, 0.5, 99.5);
+          pallino.inTray = false;
+          pushHistory({ type:'move', id:'PALLINO', from:{...pallino.init}, to:{xPct:pallino.xPct, yPct:pallino.yPct} });
+          renderAll();
+          const el = document.getElementById('ball-'+pallino.id);
+          if(el){
+            const ev = new PointerEvent('pointerdown', {clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, bubbles:true});
+            el.dispatchEvent(ev);
+          }
+        });
+        tray.appendChild(ball);
+        pallinoTray.appendChild(tray);
+      }
+    }
+
+    function createBallElement(ball){
+      const el = document.createElement('div');
+      el.className = `ball ${ball.team}`;
+      el.id = 'ball-' + ball.id;
+      el.textContent = ball.team==='white' ? '' : (ball.team==='red' ? 'R' : 'B');
+      el.setAttribute('role','img');
+      if(!ball.inTray){
+        el.style.left = ball.xPct + '%';
+        el.style.top = ball.yPct + '%';
+      }
+      enableDrag(el, ball);
+      return el;
+    }
+
+    function enableDrag(el, ball){
+      let dragging = false;
+      let start = null;
+      function onPointerDown(e){
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        dragging = true;
+        start = { startPct: {xPct: ball.xPct, yPct: ball.yPct} };
+      }
+      function onPointerMove(e){
+        if(!dragging) return;
+        const pos = clientToPct(e.clientX, e.clientY);
+        ball.xPct = clamp(pos.x, 0.5, 99.5);
+        ball.yPct = clamp(pos.y, 0.5, 99.5);
+        el.style.left = ball.xPct + '%';
+        el.style.top  = ball.yPct + '%';
+      }
+      function onPointerUp(e){
+        if(!dragging) return;
+        dragging = false;
+        el.releasePointerCapture(e.pointerId);
+        if(start && (Math.abs(start.startPct.xPct - ball.xPct) > 0.1 || Math.abs(start.startPct.yPct - ball.yPct) > 0.1)){
+          pushHistory({ type:'move', id: ball.id, from: {...start.startPct}, to: {xPct: ball.xPct, yPct: ball.yPct} });
+        }
+      }
+      el.addEventListener('pointerdown', onPointerDown);
+      el.addEventListener('pointermove', onPointerMove);
+      el.addEventListener('pointerup', onPointerUp);
+      el.addEventListener('pointercancel', onPointerUp);
+    }
+
+    function renderBalls(){
+      ballsLayer.innerHTML = '';
+      balls.filter(b=>!b.inTray).forEach(ball=>{
+        ballsLayer.appendChild(createBallElement(ball));
+      });
+    }
+
+    function resizeCanvas(){
+      const rect = board.getBoundingClientRect();
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      canvas.width  = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      canvas.style.width = rect.width + 'px';
+      canvas.style.height = rect.height + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redrawStrokes();
+      document.querySelectorAll('.ball-layer .ball').forEach(el=>{
+        const id = el.id.replace('ball-','');
+        const ball = balls.find(b=>b.id===id);
+        if(ball){
+          el.style.left = ball.xPct + '%';
+          el.style.top  = ball.yPct + '%';
+        }
+      });
+    }
+
+    function startDrawing(e){
+      e.preventDefault();
+      isDrawing = true;
+      const pt = clientToLocal(e.clientX, e.clientY);
+      currentStroke = { points:[pt], color: drawColor, size: drawSize, erase: erasing };
+      drawStrokeSegment(pt, pt, currentStroke);
+    }
+    function moveDrawing(e){
+      if(!isDrawing) return;
+      const pt = clientToLocal(e.clientX, e.clientY);
+      const last = currentStroke.points[currentStroke.points.length-1];
+      if(!last || Math.hypot(pt.x-last.x, pt.y-last.y) > 0.5){
+        currentStroke.points.push(pt);
+        drawStrokeSegment(last, pt, currentStroke);
+      }
+    }
+    function endDrawing(){
+      if(!isDrawing) return;
+      isDrawing = false;
+      if(currentStroke && currentStroke.points.length>0){
+        strokes.push(currentStroke);
+        pushHistory({ type:'stroke' });
+      }
+      currentStroke = null;
+    }
+
+    function drawStrokeSegment(a, b, stroke){
+      if(!a || !b) return;
+      ctx.save();
+      if(stroke.erase){
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = stroke.color;
+      }
+      ctx.lineWidth = stroke.size;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function redrawStrokes(){
+      ctx.clearRect(0,0,canvas.width, canvas.height);
+      strokes.forEach(stroke=>{
+        for(let i=1;i<stroke.points.length;i++){
+          drawStrokeSegment(stroke.points[i-1], stroke.points[i], stroke);
+        }
+        if(stroke.points.length === 1){
+          drawStrokeSegment(stroke.points[0], stroke.points[0], stroke);
+        }
+      });
+    }
+
+    palette.addEventListener('click', (e)=>{
+      const btn = e.target.closest('.palette-swatch');
+      if(!btn) return;
+      palette.querySelectorAll('.palette-swatch').forEach(s=>s.classList.remove('active'));
+      btn.classList.add('active');
+      drawColor = btn.dataset.color;
+      erasing = false;
+      eraseBtn.classList.remove('bg-red-500','hover:bg-red-600');
+      eraseBtn.textContent = 'Eraser';
+    });
+
+    document.querySelectorAll('.thickness-btn').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        document.querySelectorAll('.thickness-btn').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        drawSize = parseInt(btn.dataset.size, 10);
+      });
+    });
+
+    eraseBtn.addEventListener('click', ()=>{
+      erasing = !erasing;
+      if(erasing){
+        eraseBtn.classList.add('bg-red-500','hover:bg-red-600');
+        eraseBtn.textContent = 'Eraser: ON';
+      } else {
+        eraseBtn.classList.remove('bg-red-500','hover:bg-red-600');
+        eraseBtn.textContent = 'Eraser';
+      }
+    });
+
+    function pushHistory(action){
+      history.push(action);
+      updateUndoState();
+    }
+    function undo(){
+      const action = history.pop();
+      if(!action) return;
+      if(action.type==='stroke'){
+        strokes.pop();
+        redrawStrokes();
+      } else if(action.type==='move'){
+        const ball = balls.find(b=>b.id===action.id);
+        if(ball){
+          ball.xPct = action.from.xPct;
+          ball.yPct = action.from.yPct;
+          ball.inTray = false;
+          const el = document.getElementById('ball-'+ball.id);
+          if(el){
+            el.style.left = ball.xPct + '%';
+            el.style.top  = ball.yPct + '%';
+          } else {
+            renderBalls();
+          }
+        }
+      }
+      updateUndoState();
+    }
+    function updateUndoState(){
+      undoBtn.disabled = history.length===0;
+      undoBtn.classList.toggle('opacity-60', undoBtn.disabled);
+      undoBtn.classList.toggle('cursor-not-allowed', undoBtn.disabled);
+    }
+    function restart(){
+      strokes = [];
+      redrawStrokes();
+      balls.forEach(ball=>{
+        if(ball.id==='PALLINO'){
+          ball.inTray = true;
+          ball.xPct = ball.init.xPct;
+          ball.yPct = ball.init.yPct;
+        } else {
+          ball.xPct = ball.init.xPct;
+          ball.yPct = ball.init.yPct;
+          ball.inTray = false;
+        }
+      });
+      history = [];
+      updateUndoState();
+      renderAll();
+    }
+
+    undoBtn.addEventListener('click', (e)=>{ e.preventDefault(); undo(); });
+    restartBtn.addEventListener('click', (e)=>{ e.preventDefault(); restart(); });
+
+    canvas.addEventListener('pointerdown', startDrawing);
+    canvas.addEventListener('pointermove', moveDrawing);
+    canvas.addEventListener('pointerup', endDrawing);
+    canvas.addEventListener('pointercancel', endDrawing);
+    canvas.addEventListener('pointerleave', endDrawing);
+
+    function renderAll(){
+      renderBalls();
+      renderPallinoTray();
+    }
+
+    function clientToLocal(clientX, clientY){
+      const r = board.getBoundingClientRect();
+      return { x: clientX - r.left, y: clientY - r.top };
+    }
+    function clientToPct(clientX, clientY){
+      const r = board.getBoundingClientRect();
+      const x = ((clientX - r.left) / r.width) * 100;
+      const y = ((clientY - r.top) / r.height) * 100;
+      return { x, y };
+    }
+    function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
+
+    setupLanes();
+    setupInitialBalls();
+    renderAll();
+    resizeCanvas();
+    updateUndoState();
+
+    let resizeTimer = null;
+    window.addEventListener('resize', ()=>{
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(resizeCanvas, 80);
+    });
+
+    document.addEventListener('selectstart', (e)=>{
+      // 放寬限制，讓 input 元素可以正常選取文字
+      if(e.target.tagName === 'INPUT') return; 
+      if(e.target.closest('.ball') || e.target===canvas) e.preventDefault();
+    }, { passive:false });
+  </script>
+</body>
+</html>
